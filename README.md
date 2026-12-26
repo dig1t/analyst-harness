@@ -109,7 +109,7 @@ A Claude plan covers your own use: keep the Discord allow-list to yourself with 
 | Variable                                                                      | Purpose                                                        |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------- |
 | `ANTHROPIC_API_KEY`                                                           | Claude API key for the `anthropic` provider                    |
-| `HARNESS_MODEL`                                                               | Default model (default `claude-opus-5-5`)                      |
+| `HARNESS_MODEL`                                                               | Default model (default `claude-opus-5-6`)                      |
 | `HARNESS_PROVIDER`                                                            | `claude-code` (default), `anthropic` or `scripted`             |
 | `HARNESS_DAILY_BUDGET_USD`, `HARNESS_RUN_BUDGET_USD`                          | API spend caps                                                 |
 | `HARNESS_DATA_DIR`                                                            | Runs, state, datasets and workspace                            |
@@ -121,6 +121,34 @@ A Claude plan covers your own use: keep the Discord allow-list to yourself with 
 Agents are Markdown files with frontmatter (`agents/*.md`): model, effort, tools, profile,
 step and budget limits, and per-agent access to the vault, skills and scraper specs. Scrapers
 are YAML files in `config/scrapers/`; see [docs/scrapers.md](docs/scrapers.md).
+
+## Models, limits and problem reports
+
+- **Tiers.** With `models.routing.enabled`, a Haiku triage call picks the cheapest tier for each
+  task (Haiku, Sonnet or Opus by default). A run that ends on a `MOVE UP` line is redone one tier
+  higher in the same workspace, with its notes. An agent that sets `model` skips both.
+- **Limits.** A run is told at 50% and 80% of its steps or cost budget. One that hits its own limit
+  gets one more turn to write what is done and what is left, so it can cost slightly more than its
+  cap.
+- **Harness problems.** Agents end their answer with `HARNESS: <what broke>` when the harness
+  itself failed them. The line is taken out of the answer and `harness issues` counts them.
+
+## Evals
+
+A case is a folder in `evals/cases/`: `case.yaml` (`task`, `suite`, `check`, optional `agent`) and
+optional `files/` copied into the workspace. `check` is a shell command that runs in the workspace
+after the run, with the answer in `$ANSWER_FILE`; exit 0 passes. It should read what the agent left
+behind and never execute it. Each trial runs in a throwaway copy of the data, knowledge, skills and
+scraper folders.
+
+```bash
+npm run cli -- eval --check                  # every check must fail when no work was done
+npm run cli -- eval                          # all cases, with the configured routing
+npm run cli -- eval sales --model claude-sonnet-5-6 --effort high --reps 3 --variant sonnet
+```
+
+Rows go to `data/evals/<variant>.jsonl`. The command exits 1 when a `regression` case fails, so it
+can gate a prompt, model or profile change. Keep cases that are not yet reliable in `capability`.
 
 ## Dashboards
 

@@ -30,7 +30,8 @@ src/index.ts
 
 1. **Request.** `/ask` in Discord, `harness run` in a terminal, a scheduled repair, or a
    delegated sub-task calls `HarnessRuntime.runTask`.
-2. **Classification.** `classifyTask` labels the task (scrape, analysis, report, research,
+2. **Routing and classification.** With `models.routing` on, a small model picks the model tier
+   (a run that ends on `MOVE UP` is redone one tier higher). `classifyTask` labels the task (scrape, analysis, report, research,
    knowledge, maintenance or general). The label keys the bandit.
 3. **Profile.** An explicit request wins, then the agent's own profile, then the bandit (when
    `profiles.selection` is `bandit`), then the default.
@@ -42,7 +43,8 @@ src/index.ts
    an environment block, the skills index, a vault note and up to a few relevant lessons.
 6. **Loop.** `runAgent` alternates model turns and tool batches. The context manager applies
    the profile's tier at the thresholds; the stuck detector watches repeated calls; the budget
-   guard stops runs that exceed their cost cap.
+   guard stops runs that exceed their cost cap. The run is told at 50% and 80% of its limits, and
+   one stopped by its own step or cost limit gets a last turn to write a handoff note.
 7. **Record.** Every model turn, tool call, context event and plan update goes to the run's
    `events.jsonl`. The final result and usage go to `meta.json`.
 8. **Learn.** Right after the run (when `learning.immediate` is true) and in the nightly sweep:

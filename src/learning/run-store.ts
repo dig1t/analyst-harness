@@ -18,6 +18,10 @@ export interface RunMeta {
   requestedBy?: string;
   profileSelectedBy: 'bandit' | 'agent' | 'request' | 'default';
   phases?: string;
+  /** Harness problems the run reported on HARNESS: lines. */
+  harness?: string[];
+  /** The smaller-model run that handed this one up. */
+  escalatedFrom?: string;
   judge?: JudgeVerdict;
   feedback?: { value: 'up' | 'down'; by?: string; at: string };
   learned?: { at: string; lessons: string[]; banditReward?: number; skillProposal?: string };

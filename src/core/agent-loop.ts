@@ -22,7 +22,9 @@ import {
   PLANNING_PROMPT,
   PLAN_MISSING_REMINDER,
   SUMMARIZER_PROMPT,
+  WRAP_UP_PROMPT,
   planReminder,
+  runClockReminder,
 } from './prompts';
 import { StuckDetector } from './stuck-detector';
 import {
@@ -305,6 +307,8 @@ export async function runAgent(cfg: AgentRunConfig): Promise<RunResult> {
   let bindingRetried = false;
   let truncationContinues = 0;
   const maxSteps = cfg.agent.maxSteps ?? profile.maxSteps;
+  const clockMarks = [0.5, 0.8];
+  let ownLimit = false;
 
   for (let step = 1; step <= maxSteps; step++) {
     steps = step;
@@ -313,14 +317,31 @@ export async function runAgent(cfg: AgentRunConfig): Promise<RunResult> {
       outcome = 'aborted';
       break;
     }
-    const overBudget =
-      (cfg.runBudgetUsd !== undefined && costUsd >= cfg.runBudgetUsd
+    const overRun =
+      cfg.runBudgetUsd !== undefined && costUsd >= cfg.runBudgetUsd
         ? `run budget of $${cfg.runBudgetUsd} reached`
-        : undefined) ?? cfg.budget?.exceeded(costUsd);
+        : undefined;
+    const overBudget = overRun ?? cfg.budget?.exceeded(costUsd);
     if (overBudget) {
+      ownLimit = overRun !== undefined;
       outcome = 'budget_exceeded';
       error = overBudget;
       break;
+    }
+
+    // Say once at half and at four fifths how much of the run is left.
+    const used = Math.max((step - 1) / maxSteps, cfg.runBudgetUsd ? costUsd / cfg.runBudgetUsd : 0);
+    if (clockMarks.length && used >= clockMarks[0]!) {
+      while (clockMarks.length && used >= clockMarks[0]!) clockMarks.shift();
+      const last = history[history.length - 1]!;
+      const cost = cfg.runBudgetUsd ? { usd: costUsd, budgetUsd: cfg.runBudgetUsd } : undefined;
+      history[history.length - 1] = {
+        ...last,
+        content: [
+          ...last.content,
+          { type: 'text', text: runClockReminder(step, maxSteps, cost), origin: 'harness' },
+        ],
+      };
     }
 
     let ephemeral: string | undefined;
@@ -537,6 +558,45 @@ export async function runAgent(cfg: AgentRunConfig): Promise<RunResult> {
       outcome = 'stuck';
       error = `identical failing calls to ${terminate.tool} repeated ${terminate.count} times`;
       break;
+    }
+  }
+
+  // A run stopped by its own step or cost limit gets one more turn, to say what is done and left.
+  const lastTurn = history[history.length - 1]!;
+  if ((outcome === 'max_steps' || ownLimit) && lastTurn.role === 'user' && history.length > 1) {
+    history[history.length - 1] = {
+      ...lastTurn,
+      content: [...lastTurn.content, { type: 'text', text: WRAP_UP_PROMPT, origin: 'harness' }],
+    };
+    try {
+      const prepared = await ctx.prepare(history);
+      if (!prepared.overflow) {
+        const response = await provider.complete({
+          model: cfg.model,
+          system,
+          messages: ctx.render(history),
+          tools,
+          maxTokens: 4_000,
+          effort: 'low',
+          purpose: 'agent',
+          signal: cfg.signal,
+        });
+        const stepCost = account(response);
+        finalText = textOf(response.message);
+        await emit({
+          type: 'llm_response',
+          step: steps,
+          stopReason: response.stopReason,
+          usage: response.usage,
+          costUsd: stepCost,
+          model: response.model,
+          text: finalText,
+          toolCalls: [],
+          progress: [],
+        });
+      }
+    } catch (err) {
+      logger.warn('wrap-up note failed', { err });
     }
   }
 

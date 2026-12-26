@@ -70,7 +70,7 @@ describe('config', () => {
   test('defaults apply without a config file and paths resolve against the root', async () => {
     const root = await tmpDir();
     const cfg = await loadConfig({ root, env: {} });
-    expect(cfg.models).toMatchObject({ default: 'claude-opus-5-5', effort: 'medium' });
+    expect(cfg.models).toMatchObject({ default: 'claude-opus-5-6', effort: 'medium' });
     expect(cfg.provider).toBe('claude-code');
     expect(cfg.claudeCode).toEqual({ command: 'claude' });
     expect(cfg.resolved.workspace).toBe(path.join(root, 'data', 'workspace'));

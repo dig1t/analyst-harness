@@ -8,9 +8,10 @@ import { HarnessRuntime } from './app/runtime';
 import { main } from './index';
 import { loadDotEnv } from './config/dotenv';
 import { loadConfig } from './config/load';
-import type { HarnessConfig } from './config/schema';
+import { EffortSchema, type HarnessConfig } from './config/schema';
 import type { AgentEvent } from './core/agent-loop';
 import { loadUiAssets } from './dashboards/assets';
+import { formatEval, loadCases, nullCheck, runEval } from './evals/runner';
 import { checkVaultLinks, formatAccuracy } from './knowledge/accuracy';
 import { claudeCodeLogin } from './llm/claude-code';
 import { DashboardService } from './dashboards/service';
@@ -38,6 +39,9 @@ Usage: harness <command> [options]
   jobs                                                            List scheduled jobs
   runs [--limit 20]                                               Recent runs
   learn                                                           Process unlearned runs (judge, reflect, bandit)
+  eval [case] [--suite regression|capability] [--model <id>] [--effort <level>] [--reps 1]
+       [--variant <name>] [--check]                              Score the agents on evals/cases (--check: test the checks)
+  issues [--limit 200]                                            Harness problems recent runs reported
   profiles                                                        Show what the profile bandit learned
   skills [list|proposed|approve <name>|reject <name>]             Manage skills
   vault lint [--strict] | vault index | vault search "<query>"    Knowledge vault tools
@@ -198,6 +202,12 @@ export async function runCli(argv: string[], io: CliIO = defaultIO): Promise<num
       lines: { type: 'string' },
       scrapers: { type: 'boolean' },
       save: { type: 'boolean' },
+      suite: { type: 'string' },
+      model: { type: 'string' },
+      effort: { type: 'string' },
+      reps: { type: 'string' },
+      variant: { type: 'string' },
+      check: { type: 'boolean' },
     },
   });
   loadDotEnv(process.env.HARNESS_ROOT ?? process.cwd());
@@ -271,6 +281,45 @@ export async function runCli(argv: string[], io: CliIO = defaultIO): Promise<num
             `${r.runId}  ${String(r.outcome).padEnd(16)} ${formatUsd(Number(r.costUsd ?? 0)).padStart(8)}  ${String(r.task ?? '').slice(0, 60)}`,
           );
         return 0;
+      case 'eval': {
+        const cases = (await loadCases(path.join(config.root, 'evals', 'cases'))).filter(
+          (c) =>
+            (!positionals[0] || c.name.includes(positionals[0])) &&
+            (!values.suite || c.suite === values.suite),
+        );
+        if (!cases.length) {
+          io.err('No eval case matches.');
+          return 2;
+        }
+        if (values.check) {
+          const bad = await nullCheck(cases);
+          io.out(bad.length ? `checks that pass with no work done: ${bad.join(', ')}` : 'checks ok');
+          return bad.length ? 1 : 0;
+        }
+        const rows = await runEval({
+          runtime: { config, env: process.env },
+          cases,
+          reps: Math.max(1, Number(values.reps ?? 1) || 1),
+          model: values.model,
+          effort: values.effort ? EffortSchema.parse(values.effort) : undefined,
+          variant: values.variant,
+          onRow: (r) => io.err(`${r.passed ? 'pass' : 'FAIL'} ${r.case} (${r.model}, ${r.outcome})`),
+        });
+        io.out(formatEval(rows));
+        return rows.some((r) => !r.passed && r.suite === 'regression') ? 1 : 0;
+      }
+      case 'issues': {
+        const counts = new Map<string, { n: number; last: string }>();
+        for (const row of await rt.runs.list(Number(values.limit ?? 200)))
+          for (const p of (await rt.runs.getMeta(row.runId))?.harness ?? []) {
+            const seen = counts.get(p);
+            counts.set(p, { n: (seen?.n ?? 0) + 1, last: seen?.last ?? row.runId });
+          }
+        for (const [problem, { n, last }] of [...counts].sort((a, b) => b[1].n - a[1].n))
+          io.out(`${String(n).padStart(3)}x  ${problem}  (last: ${last})`);
+        if (!counts.size) io.out('no harness problems reported');
+        return 0;
+      }
       case 'learn':
         io.out(`processed ${await rt.learning.processPending()} runs`);
         return 0;

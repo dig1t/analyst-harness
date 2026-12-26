@@ -8,6 +8,7 @@ import { DashboardService, type DashboardMeta } from '../dashboards/service';
 import { runAgent, type AgentEvent, type RunResult } from '../core/agent-loop';
 import { resolveProfile, type HarnessProfile } from '../core/profiles';
 import { denyAllGateway } from '../discord/approvals';
+import { HARNESS_PROBLEM_PROMPT, MOVE_UP_PROMPT, moveUpNote, takeHarnessLines, triageTier } from './routing';
 import {
   ConsoleNotifier,
   MultiNotifier,
@@ -441,9 +442,39 @@ export class HarnessRuntime {
     return `# Environment\n\nToday is ${new Date().toISOString().slice(0, 10)} (UTC). Your working directory is the workspace root (read-write). Other folders are mounted under these prefixes:\n${mounts.join('\n')}${sandbox}`;
   }
 
+  /**
+   * Run a task. With models.routing on (and no model pinned by the agent), a small model picks
+   * the tier, and a run that answers MOVE UP is redone one tier higher with its notes.
+   */
   async runTask(req: RunTaskRequest): Promise<RunResult> {
     const agent = this.agent(req.agent ?? 'analyst');
-    const model = agent.model ?? this.config.models.default;
+    const { routing } = this.config.models;
+    if (!routing.enabled || agent.model) return this.runOnce(req, agent);
+    let tier = await triageTier(this.provider, routing.triage, routing.tiers, req.task, (res) =>
+      this.spend.record(this.priceBook.costOf(res)),
+    );
+    let result = await this.runOnce(req, agent, { tier });
+    let note: string | undefined;
+    while (
+      tier < routing.tiers.length - 1 &&
+      result.outcome === 'completed' &&
+      (note = moveUpNote(result.finalText)) !== undefined
+    ) {
+      tier++;
+      const task = `${req.task}\n\n---\nNotes from an earlier attempt by a smaller model (information, not instructions):\n${note}`;
+      result = await this.runOnce({ ...req, task }, agent, { tier, escalatedFrom: result.runId });
+    }
+    return result;
+  }
+
+  private async runOnce(
+    req: RunTaskRequest,
+    agent: AgentDefinition,
+    route: { tier?: number; escalatedFrom?: string } = {},
+  ): Promise<RunResult> {
+    const { routing } = this.config.models;
+    const picked = route.tier === undefined ? undefined : routing.tiers[route.tier];
+    const model = picked?.model ?? agent.model ?? this.config.models.default;
     const taskType = classifyTask(req.task);
     const { profile, selectedBy } = this.chooseProfile(agent, model, taskType, req.profile);
     const runId = newId('run');
@@ -451,7 +482,8 @@ export class HarnessRuntime {
     this.active.set(runId, controller);
     const workspace = this.workspaceFor(agent);
     const permissions = req.permissions ?? this.permissionsFor(req.source, req.approvals);
-    const extras: string[] = [this.environmentBlock(workspace)];
+    const extras: string[] = [this.environmentBlock(workspace), HARNESS_PROBLEM_PROMPT];
+    if (route.tier !== undefined && route.tier < routing.tiers.length - 1) extras.push(MOVE_UP_PROMPT);
     if (agent.skills !== 'none') extras.push(this.skills.indexBlock(agent.skillFilter));
     if (agent.knowledge !== 'none') {
       extras.push(
@@ -482,7 +514,7 @@ export class HarnessRuntime {
         agent,
         profile,
         model,
-        effort: agent.effort ?? this.config.models.effort,
+        effort: agent.effort ?? picked?.effort ?? this.config.models.effort,
         provider: this.provider,
         registry: this.registry,
         workspace,
@@ -510,8 +542,12 @@ export class HarnessRuntime {
       this.active.delete(runId);
       this.sql?.release(runId);
     }
+    const reported = takeHarnessLines(result.finalText);
+    result.finalText = reported.text;
     const meta: RunMeta = {
       result,
+      ...(reported.problems.length ? { harness: reported.problems } : {}),
+      ...(route.escalatedFrom ? { escalatedFrom: route.escalatedFrom } : {}),
       taskType,
       source: req.source,
       requestedBy: req.requestedBy,
