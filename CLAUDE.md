@@ -44,6 +44,9 @@ Run `npm run check` and `npm run format:check` before committing.
   command sandbox (`src/sandbox/`) runs bash in a sidecar container; keep the permission checks in
   the harness, never in the sandbox.
 - Learning loop: `src/learning/`; runtime wiring: `src/app/runtime.ts`.
+- Model tiers, MOVE UP and HARNESS lines: `src/app/routing.ts`.
+- Evals: `src/evals/runner.ts`, cases in `evals/cases/`. Run `npm run cli -- eval` before and after
+  a change to prompts, models or profiles.
 - Always-on install ([GETTING_STARTED.md](GETTING_STARTED.md)): `scripts/install.sh`,
   `scripts/claude-hook.js` (registers the user-level SessionStart hook),
   `scripts/claude-session-start.js` (the hook; `.claude/settings.json` also runs it for this

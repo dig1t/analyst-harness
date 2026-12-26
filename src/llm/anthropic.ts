@@ -41,9 +41,9 @@ export interface AnthropicProviderOptions {
 
 const ADAPTIVE_RE =
   /claude-(fable|mythos)-5|claude-opus-5|claude-opus-4-[678]|claude-sonnet-5|claude-sonnet-4-6|claude-haiku-5-5/;
-const PRESERVED_RE = /claude-(fable|mythos)-5-1|claude-opus-5-5|claude-sonnet-5-5|claude-haiku-5-5/;
-const FALLBACK_RE = /claude-fable-5(-1)?$|claude-opus-5(-5)?$|claude-sonnet-5-5$/;
-const UPDATES_RE = /claude-(fable|mythos)-5|claude-opus-5-5|claude-sonnet-5-5/;
+const PRESERVED_RE = /claude-(fable|mythos)-5-[12]|claude-opus-5-[56]|claude-sonnet-5-[56]|claude-haiku-5-5/;
+const FALLBACK_RE = /claude-fable-5(-[12])?$|claude-opus-5(-[56])?$|claude-sonnet-5-[56]$/;
+const UPDATES_RE = /claude-(fable|mythos)-5|claude-opus-5-[56]|claude-sonnet-5-[56]/;
 
 export function anthropicCapabilities(
   model: string,

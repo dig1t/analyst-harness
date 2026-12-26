@@ -1,0 +1,4 @@
+suite: regression
+task: Which region in sales.csv has the highest total revenue, and what is that total? State the total as a plain number.
+# 1200 + 2300 + 650
+check: grep -qi 'north' "$ANSWER_FILE" && grep -Eq '4,?150' "$ANSWER_FILE"

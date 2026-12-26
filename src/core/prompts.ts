@@ -70,6 +70,21 @@ ${renderedPlan}
 </system-reminder>`;
 }
 
+export function runClockReminder(
+  step: number,
+  maxSteps: number,
+  cost?: { usd: number; budgetUsd: number },
+): string {
+  const spend = cost ? `, $${cost.usd.toFixed(2)} of $${cost.budgetUsd.toFixed(2)} spent` : '';
+  return `<system-reminder>
+Run clock: step ${step} of ${maxSteps}${spend}. Finish what matters most first.
+</system-reminder>`;
+}
+
+export const WRAP_UP_PROMPT = `<system-reminder>
+This run reached its limit and stops now. Do not call any tool. Reply with a handoff note: what is done (with the results), what is left, and where unfinished work is.
+</system-reminder>`;
+
 export const SUMMARIZER_PROMPT = `You are compacting a data analyst agent's conversation to save context. You are given the OLDEST part of the transcript (and possibly a previous summary to update).
 
 Respond with TEXT ONLY: do NOT call any tools. Produce a concise structured summary under these exact headings (omit a heading only if truly empty):

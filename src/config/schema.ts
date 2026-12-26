@@ -1,8 +1,24 @@
 import { z } from 'zod';
 import { DEFAULT_CANDIDATES } from '../core/profiles';
 
-const effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+export const EffortSchema = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+const effort = EffortSchema;
 const cron = z.string().min(9);
+const tier = z.object({ model: z.string(), effort, for: z.string() }).strict();
+
+const DEFAULT_ROUTING = {
+  enabled: false,
+  triage: 'claude-haiku-5-5',
+  tiers: [
+    { model: 'claude-haiku-5-5', effort: 'low' as const, for: 'a lookup, a count or one obvious step' },
+    { model: 'claude-sonnet-5-6', effort: 'high' as const, for: 'routine analysis, code or a report' },
+    {
+      model: 'claude-opus-5-6',
+      effort: 'high' as const,
+      for: 'judgment calls, ambiguous or long multi-step work',
+    },
+  ],
+};
 
 export const HarnessConfigSchema = z
   .object({
@@ -34,13 +50,28 @@ export const HarnessConfigSchema = z
       .default({ command: 'claude' }),
     models: z
       .object({
-        default: z.string().default('claude-opus-5-5'),
+        default: z.string().default('claude-opus-5-6'),
+        /** Per-task model choice; agents that pin a model skip it. */
+        routing: z
+          .object({
+            enabled: z.boolean().default(false),
+            triage: z.string().default(DEFAULT_ROUTING.triage),
+            /** Cheapest first. */
+            tiers: z.array(tier).min(1).default(DEFAULT_ROUTING.tiers),
+          })
+          .strict()
+          .default(DEFAULT_ROUTING),
         effort: effort.default('medium'),
         judge: z.string().optional(),
         summarizer: z.string().optional(),
         maxTokensPerTurn: z.number().int().min(1024).max(128_000).default(64_000),
       })
-      .default({ default: 'claude-opus-5-5', effort: 'medium', maxTokensPerTurn: 64_000 }),
+      .default({
+        default: 'claude-opus-5-6',
+        effort: 'medium',
+        maxTokensPerTurn: 64_000,
+        routing: DEFAULT_ROUTING,
+      }),
     anthropic: z
       .object({
         thinkingDisplay: z.enum(['omitted', 'summarized', 'updates']).default('updates'),
